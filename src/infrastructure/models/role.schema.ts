@@ -1,0 +1,14 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+@Schema({ timestamps: true })
+export class Role {
+  @Prop({ required: true, unique: true, lowercase: true, trim: true })
+  name: string;
+
+  @Prop({ type: [String], required: true, default: [] })
+  permissions: string[];
+}
+
+export type RoleDocument = HydratedDocument<Role>;
+export const RoleSchema = SchemaFactory.createForClass(Role);
