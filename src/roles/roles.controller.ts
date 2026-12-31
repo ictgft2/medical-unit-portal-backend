@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
   Get,
 } from '@nestjs/common';
@@ -18,7 +19,12 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { AssignRolesDto, CreateRoleDto, UpdateRoleDto } from '../shared/dtos/role.dto.js';
+import {
+  AssignRolesDto,
+  CreateRoleDto,
+  UpdateRoleDto,
+} from '../shared/dtos/role.dto.js';
+import type { UserDocument } from '../infrastructure/models/user.schema.js';
 import { RolesPolicy } from './roles.policy.js';
 import { RolesService } from './roles.service.js';
 
@@ -33,8 +39,12 @@ export class RolesController {
   @Post()
   @ApiOperation({ summary: 'Create a role with resource permissions' })
   @ApiCreatedResponse({ description: 'Role created' })
-  create(@Body() body: CreateRoleDto) {
-    return this.rolesService.create(body.name, body.permissions);
+  create(@Body() body: CreateRoleDto, @Req() request: { user: UserDocument }) {
+    return this.rolesService.create(
+      body.name,
+      body.permissions,
+      request.user._id,
+    );
   }
 
   @Get()
@@ -51,8 +61,9 @@ export class RolesController {
   update(
     @Param('id') id: string,
     @Body() body: UpdateRoleDto,
+    @Req() request: { user: UserDocument },
   ) {
-    return this.rolesService.update(id, body);
+    return this.rolesService.update(id, body, request.user._id);
   }
 }
 
@@ -71,9 +82,10 @@ export class UserRolesController {
   assignRoles(
     @Param('id') id: string,
     @Body() body: AssignRolesDto,
+    @Req() request: { user: UserDocument },
   ) {
     return this.rolesService
-      .assignToUser(id, body.roleIds)
+      .assignToUser(id, body.roleIds, request.user._id)
       .then(() => ({ message: 'User roles updated' }));
   }
 }

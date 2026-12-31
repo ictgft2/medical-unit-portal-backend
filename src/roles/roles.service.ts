@@ -22,7 +22,11 @@ export class RolesService {
     return this.roleModel.find().sort({ name: 1 }).exec();
   }
 
-  async create(name: string, permissions: string[]): Promise<RoleDocument> {
+  async create(
+    name: string,
+    permissions: string[],
+    actorId: Types.ObjectId,
+  ): Promise<RoleDocument> {
     const normalizedName = this.normalizeName(name);
     this.validatePermissions(permissions);
 
@@ -30,6 +34,8 @@ export class RolesService {
       return await this.roleModel.create({
         name: normalizedName,
         permissions: [...new Set(permissions)],
+        createdBy: actorId,
+        updatedBy: actorId,
       });
     } catch (error) {
       if (this.isDuplicateKeyError(error)) {
@@ -42,10 +48,13 @@ export class RolesService {
   async update(
     id: string,
     changes: { name?: string; permissions?: string[] },
+    actorId: Types.ObjectId,
   ): Promise<RoleDocument> {
     const role = await this.findRole(id);
     if (role.name === 'admin') {
-      throw new BadRequestException('The built-in admin role cannot be changed');
+      throw new BadRequestException(
+        'The built-in admin role cannot be changed',
+      );
     }
 
     if (changes.name !== undefined) {
@@ -58,6 +67,7 @@ export class RolesService {
 
     try {
       Object.assign(role, changes);
+      role.updatedBy = actorId;
       return await role.save();
     } catch (error) {
       if (this.isDuplicateKeyError(error)) {
@@ -67,11 +77,18 @@ export class RolesService {
     }
   }
 
-  async assignToUser(userId: string, roleIds: string[]): Promise<void> {
+  async assignToUser(
+    userId: string,
+    roleIds: string[],
+    actorId: Types.ObjectId,
+  ): Promise<void> {
     if (!Types.ObjectId.isValid(userId)) {
       throw new BadRequestException('Invalid user ID');
     }
-    if (!Array.isArray(roleIds) || roleIds.some((id) => !Types.ObjectId.isValid(id))) {
+    if (
+      !Array.isArray(roleIds) ||
+      roleIds.some((id) => !Types.ObjectId.isValid(id))
+    ) {
       throw new BadRequestException('Role IDs must be valid MongoDB IDs');
     }
 
@@ -92,6 +109,7 @@ export class RolesService {
     await this.userModel
       .findByIdAndUpdate(userId, {
         roleIds: uniqueRoleIds.map((id) => new Types.ObjectId(id)),
+        updatedBy: actorId,
       })
       .exec();
   }
@@ -104,10 +122,12 @@ export class RolesService {
       return false;
     }
 
-    return this.roleModel.exists({
-      _id: { $in: roleIds },
-      permissions: permission,
-    }).then(Boolean);
+    return this.roleModel
+      .exists({
+        _id: { $in: roleIds },
+        permissions: permission,
+      })
+      .then(Boolean);
   }
 
   private async findRole(id: string): Promise<RoleDocument> {
@@ -123,7 +143,10 @@ export class RolesService {
   }
 
   private normalizeName(name: string): string {
-    if (typeof name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9 -]{1,63}$/.test(name.trim())) {
+    if (
+      typeof name !== 'string' ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9 -]{1,63}$/.test(name.trim())
+    ) {
       throw new BadRequestException(
         'Role name must be 2-64 characters and contain only letters, numbers, spaces, or hyphens',
       );
@@ -141,7 +164,7 @@ export class RolesService {
       )
     ) {
       throw new BadRequestException(
-        'Each permission must use resource:action format, such as patients:read',
+        'Each permission must use resource:action format, such as worshippers:read',
       );
     }
   }

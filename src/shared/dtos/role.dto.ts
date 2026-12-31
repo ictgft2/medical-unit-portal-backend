@@ -6,7 +6,7 @@ export class CreateRoleDto {
 
   @ApiProperty({
     type: [String],
-    example: ['patients:read', 'appointments:update'],
+    example: ['worshippers:read', 'appointments:update'],
     description: 'Permissions in resource:action format',
   })
   permissions: string[];
@@ -18,7 +18,7 @@ export class UpdateRoleDto {
 
   @ApiPropertyOptional({
     type: [String],
-    example: ['patients:read', 'appointments:update'],
+    example: ['worshippers:read', 'appointments:update'],
     description: 'Permissions in resource:action format',
   })
   permissions?: string[];

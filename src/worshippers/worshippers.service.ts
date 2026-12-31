@@ -1,0 +1,243 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { Area } from '../infrastructure/models/area.schema.js';
+import {
+  Worshipper,
+  WorshipperDocument,
+} from '../infrastructure/models/worshipper.schema.js';
+import { Zone } from '../infrastructure/models/zone.schema.js';
+import type { CreateWorshipperDto } from '../shared/dtos/worshipper.dto.js';
+
+@Injectable()
+export class WorshippersService {
+  constructor(
+    @InjectModel(Worshipper.name)
+    private readonly worshipperModel: Model<Worshipper>,
+    @InjectModel(Area.name) private readonly areaModel: Model<Area>,
+    @InjectModel(Zone.name) private readonly zoneModel: Model<Zone>,
+  ) {}
+
+  async create(
+    input: CreateWorshipperDto,
+    actorId: Types.ObjectId,
+  ): Promise<WorshipperDocument> {
+    const fullName = this.validateFullName(input.fullName);
+    this.validateAge(input.age);
+    this.validateGender(input.gender);
+    const phoneNumber = this.validatePhoneNumber(input.phoneNumber);
+    const email = this.validateEmail(input.email);
+    this.validateId(input.areaId, 'area');
+    this.validateId(input.zoneId, 'zone');
+
+    const area = await this.areaModel
+      .findOne({
+        _id: input.areaId,
+        isActive: { $ne: false },
+        isDeleted: { $ne: true },
+      })
+      .select('_id')
+      .exec();
+    if (!area) {
+      throw new NotFoundException('Active area not found');
+    }
+
+    const zone = await this.zoneModel
+      .findOne({
+        _id: input.zoneId,
+        areaId: area._id,
+        isActive: { $ne: false },
+        isDeleted: { $ne: true },
+      })
+      .select('_id')
+      .exec();
+    if (!zone) {
+      throw new NotFoundException('Active zone not found in the selected area');
+    }
+
+    const duplicateCriteria = [
+      {
+        fullName,
+        age: input.age,
+        gender: input.gender,
+        areaId: area._id,
+        zoneId: zone._id,
+      },
+      ...(email ? [{ email }] : []),
+      ...(phoneNumber ? [{ phoneNumber }] : []),
+    ];
+
+    const duplicate = await this.worshipperModel
+      .findOne({
+        isDeleted: { $ne: true },
+        $or: duplicateCriteria,
+      })
+      .select('_id')
+      .exec();
+    if (duplicate) {
+      throw new ConflictException(
+        'A worshipper with matching details already exists',
+      );
+    }
+
+    const newWorshipper = {
+      fullName,
+      age: input.age,
+      gender: input.gender,
+      phoneNumber,
+      email,
+      areaId: area._id,
+      zoneId: zone._id,
+      createdBy: actorId,
+      updatedBy: actorId,
+    };
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const worshipperNumber = await this.generateWorshipperNumber();
+      try {
+        return await this.worshipperModel.create({
+          ...newWorshipper,
+          worshipperNumber,
+        });
+      } catch (error) {
+        if (this.isWorshipperNumberDuplicate(error)) {
+          continue;
+        }
+        if (this.isDuplicateKeyError(error)) {
+          throw new ConflictException(
+            'A worshipper with matching details already exists',
+          );
+        }
+        throw error;
+      }
+    }
+
+    throw new ConflictException(
+      'Could not generate a unique worshipper number; please try again',
+    );
+  }
+
+  private async generateWorshipperNumber(): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const number = `W-${randomBytes(4).toString('hex').toUpperCase()}`;
+      const existing = await this.worshipperModel
+        .exists({ worshipperNumber: number })
+        .exec();
+      if (!existing) {
+        return number;
+      }
+    }
+
+    throw new ConflictException(
+      'Could not generate a unique worshipper number; please try again',
+    );
+  }
+
+  private isWorshipperNumberDuplicate(error: unknown): boolean {
+    if (
+      typeof error !== 'object' ||
+      error === null ||
+      !('code' in error) ||
+      error.code !== 11000 ||
+      !('keyPattern' in error)
+    ) {
+      return false;
+    }
+
+    const keyPattern = error.keyPattern;
+    return (
+      typeof keyPattern === 'object' &&
+      keyPattern !== null &&
+      'worshipperNumber' in keyPattern
+    );
+  }
+
+  private isDuplicateKeyError(error: unknown): boolean {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 11000
+    );
+  }
+
+  private validateFullName(fullName: string): string {
+    if (typeof fullName !== 'string' || fullName.trim().length === 0) {
+      throw new BadRequestException('Full name must be a non-empty string');
+    }
+    if (fullName.trim().length > 120) {
+      throw new BadRequestException('Full name must be at most 120 characters');
+    }
+    return fullName.trim();
+  }
+
+  private validateAge(age: number): void {
+    if (!Number.isInteger(age) || age < 0 || age > 120) {
+      throw new BadRequestException(
+        'Age must be a whole number between 0 and 120',
+      );
+    }
+  }
+
+  private validateGender(gender: string): void {
+    if (gender !== 'Male' && gender !== 'Female') {
+      throw new BadRequestException('Gender must be Male or Female');
+    }
+  }
+
+  private validatePhoneNumber(
+    phoneNumber: string | undefined,
+  ): string | undefined {
+    if (phoneNumber === undefined) {
+      return undefined;
+    }
+    if (typeof phoneNumber !== 'string') {
+      throw new BadRequestException('Phone number must be a string');
+    }
+
+    const trimmed = phoneNumber.trim();
+    const normalized = trimmed.replace(/[\s().-]/g, '');
+    const digits = normalized.replace(/\D/g, '');
+    if (
+      trimmed.length === 0 ||
+      trimmed.length > 32 ||
+      !/^\+?[\d\s().-]+$/.test(trimmed) ||
+      digits.length < 7 ||
+      digits.length > 15
+    ) {
+      throw new BadRequestException('Phone number must contain 7-15 digits');
+    }
+    return normalized;
+  }
+
+  private validateEmail(email: string | undefined): string | undefined {
+    if (email === undefined) {
+      return undefined;
+    }
+    if (typeof email !== 'string') {
+      throw new BadRequestException('Email must be a string');
+    }
+
+    const normalized = email.trim().toLowerCase();
+    if (
+      normalized.length === 0 ||
+      normalized.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
+    ) {
+      throw new BadRequestException('Email must be a valid email address');
+    }
+    return normalized;
+  }
+
+  private validateId(id: string, field: string): void {
+    if (typeof id !== 'string' || !Types.ObjectId.isValid(id)) {
+      throw new BadRequestException(`${field} ID must be a valid MongoDB ID`);
+    }
+  }
+}
