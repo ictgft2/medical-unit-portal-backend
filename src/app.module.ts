@@ -7,6 +7,9 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { UsersModule } from './users/users.module.js';
 import { RolesModule } from './roles/roles.module.js';
+import { AreasModule } from './areas/areas.module.js';
+import { ZonesModule } from './zones/zones.module.js';
+import { WorshippersModule } from './worshippers/worshippers.module.js';
 
 @Module({
   imports: [
@@ -21,6 +24,9 @@ import { RolesModule } from './roles/roles.module.js';
     UsersModule,
     RolesModule,
     AuthorizationModule.forRoot({ globalGuard: false }),
+    AreasModule,
+    ZonesModule,
+    WorshippersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

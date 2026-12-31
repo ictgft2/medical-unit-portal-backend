@@ -1,8 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import { AuditPlugin, Auditable } from '../plugins/audit.plugin.js';
 
 @Schema({ timestamps: true })
-export class User {
+export class User extends Auditable {
   @Prop({ required: true, unique: true, lowercase: true, trim: true })
   email: string;
 
@@ -30,3 +31,4 @@ export class User {
 
 export type UserDocument = HydratedDocument<User>;
 export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.plugin(AuditPlugin);
