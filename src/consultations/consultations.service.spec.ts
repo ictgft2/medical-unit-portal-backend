@@ -1,0 +1,128 @@
+import { Model, Types } from 'mongoose';
+import { Consultation } from '../infrastructure/models/consultation.schema.js';
+import { ConsultationRequest } from '../infrastructure/models/consultation-request.schema.js';
+import { MedicalHistoryEntry } from '../infrastructure/models/medical-history-entry.schema.js';
+import { Prescription } from '../infrastructure/models/prescription.schema.js';
+import { QueueEntry } from '../infrastructure/models/queue-entry.schema.js';
+import { Worshipper } from '../infrastructure/models/worshipper.schema.js';
+import { ConsultationsService } from './consultations.service.js';
+
+describe('ConsultationsService', () => {
+  it('creates a consultation linked to an in-progress queue and worshipper', async () => {
+    const queueEntry = {
+      _id: new Types.ObjectId(),
+      worshipperId: new Types.ObjectId(),
+    };
+    const consultationModel = {
+      exists: vi.fn().mockReturnValue(execQuery(null)),
+      create: vi.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
+    };
+    const queueModel = {
+      findOne: vi.fn().mockReturnValue(selectQuery(queueEntry)),
+    };
+    const worshipperModel = {
+      findOne: vi
+        .fn()
+        .mockReturnValue(selectQuery({ _id: queueEntry.worshipperId })),
+    };
+    const service = createService({
+      consultationModel,
+      queueModel,
+      worshipperModel,
+    });
+    const doctorId = new Types.ObjectId();
+
+    await service.create({ queueEntryId: queueEntry._id.toString() }, doctorId);
+
+    expect(consultationModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queueEntryId: queueEntry._id,
+        worshipperId: queueEntry.worshipperId,
+        doctorId,
+        status: 'in_progress',
+      }),
+    );
+  });
+
+  it('allows multiple service requests of different types per consultation', async () => {
+    const consultation = {
+      _id: new Types.ObjectId(),
+      worshipperId: new Types.ObjectId(),
+      status: 'in_progress',
+    };
+    const consultationModel = {
+      findOne: vi.fn().mockReturnValue(execQuery(consultation)),
+    };
+    const createRequest = vi
+      .fn()
+      .mockImplementation(async (request) => request);
+    const requestModel = { create: createRequest };
+    const service = createService({ consultationModel, requestModel });
+    const doctorId = new Types.ObjectId();
+
+    await service.createRequest(
+      consultation._id.toString(),
+      {
+        type: 'laboratory',
+        details: { testName: 'Complete blood count' },
+      },
+      doctorId,
+    );
+    await service.createRequest(
+      consultation._id.toString(),
+      {
+        type: 'vital_signs',
+        details: { heartRateBpm: 72 },
+      },
+      doctorId,
+    );
+
+    expect(createRequest).toHaveBeenCalledTimes(2);
+    expect(createRequest).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        consultationId: consultation._id,
+        type: 'laboratory',
+        requestedBy: doctorId,
+      }),
+    );
+    expect(createRequest).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        consultationId: consultation._id,
+        type: 'vital_signs',
+        details: { heartRateBpm: 72, notes: undefined },
+      }),
+    );
+  });
+});
+
+function createService(models: {
+  consultationModel?: Partial<Model<Consultation>>;
+  requestModel?: Partial<Model<ConsultationRequest>>;
+  prescriptionModel?: Partial<Model<Prescription>>;
+  historyModel?: Partial<Model<MedicalHistoryEntry>>;
+  queueModel?: Partial<Model<QueueEntry>>;
+  worshipperModel?: Partial<Model<Worshipper>>;
+}): ConsultationsService {
+  return new ConsultationsService(
+    (models.consultationModel ?? {}) as Model<Consultation>,
+    (models.requestModel ?? {}) as Model<ConsultationRequest>,
+    (models.prescriptionModel ?? {}) as Model<Prescription>,
+    (models.historyModel ?? {}) as Model<MedicalHistoryEntry>,
+    (models.queueModel ?? {}) as Model<QueueEntry>,
+    (models.worshipperModel ?? {}) as Model<Worshipper>,
+  );
+}
+
+function execQuery(value: unknown) {
+  return {
+    exec: vi.fn().mockResolvedValue(value),
+  };
+}
+
+function selectQuery(value: unknown) {
+  return {
+    select: vi.fn().mockReturnValue(execQuery(value)),
+  };
+}
