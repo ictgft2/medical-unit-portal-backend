@@ -5,6 +5,12 @@ import { AuditPlugin, Auditable } from '../plugins/audit.plugin.js';
 export const PRESCRIPTION_STATUSES = ['active', 'discontinued'] as const;
 
 export type PrescriptionStatus = (typeof PRESCRIPTION_STATUSES)[number];
+export const MEDICINE_AVAILABILITY_STATUSES = [
+  'available',
+  'not_available',
+] as const;
+export type MedicineAvailabilityStatus =
+  (typeof MEDICINE_AVAILABILITY_STATUSES)[number];
 
 @Schema({ timestamps: true })
 export class Prescription extends Auditable {
@@ -60,6 +66,15 @@ export class Prescription extends Auditable {
     default: 'active',
   })
   status: PrescriptionStatus;
+
+  @Prop({ type: String, enum: MEDICINE_AVAILABILITY_STATUSES })
+  availabilityStatus?: MedicineAvailabilityStatus;
+
+  @Prop()
+  availabilityCheckedAt?: Date;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
+  availabilityCheckedBy?: Types.ObjectId;
 
   @Prop()
   discontinuedAt?: Date;

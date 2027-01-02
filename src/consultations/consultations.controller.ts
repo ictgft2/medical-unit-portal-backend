@@ -31,6 +31,7 @@ import {
 } from '../shared/dtos/consultation.dto.js';
 import {
   CreatePrescriptionDto,
+  UpdatePrescriptionAvailabilityDto,
   UpdatePrescriptionDto,
 } from '../shared/dtos/prescription.dto.js';
 import {
@@ -166,6 +167,26 @@ export class ConsultationsController {
   @ApiOkResponse({ description: 'Prescriptions returned' })
   listPrescriptions(@Param('id') id: string) {
     return this.consultationsService.listPrescriptions(id);
+  }
+
+  @Patch(':id/prescriptions/:prescriptionId/availability')
+  @Can(RolesPolicy, 'hasPermission', () => ['consultations:manage'])
+  @ApiOperation({
+    summary: 'Record whether a prescribed medicine is available across stores',
+  })
+  @ApiOkResponse({ description: 'Medicine availability recorded' })
+  updatePrescriptionAvailability(
+    @Param('id') id: string,
+    @Param('prescriptionId') prescriptionId: string,
+    @Body() body: UpdatePrescriptionAvailabilityDto,
+    @Req() request: { user: UserDocument },
+  ) {
+    return this.consultationsService.updatePrescriptionAvailability(
+      id,
+      prescriptionId,
+      body.availabilityStatus,
+      request.user._id,
+    );
   }
 
   @Patch(':id/prescriptions/:prescriptionId')
