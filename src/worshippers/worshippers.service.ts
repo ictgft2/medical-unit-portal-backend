@@ -24,6 +24,44 @@ export class WorshippersService {
     @InjectModel(Zone.name) private readonly zoneModel: Model<Zone>,
   ) {}
 
+  async search(query: string): Promise<WorshipperDocument[]> {
+    if (typeof query !== 'string' || query.trim().length === 0) {
+      throw new BadRequestException('Search query must not be empty');
+    }
+
+    const searchTerm = query.trim();
+    if (searchTerm.length > 254) {
+      throw new BadRequestException(
+        'Search query must be at most 254 characters',
+      );
+    }
+
+    const phoneTerm = searchTerm.replace(/[\s().-]/g, '');
+    const textPattern = new RegExp(this.escapeRegex(searchTerm), 'i');
+    const searchCriteria: Record<string, RegExp>[] = [
+      { worshipperNumber: textPattern },
+      { fullName: textPattern },
+      { email: textPattern },
+    ];
+    if (phoneTerm.length > 0) {
+      searchCriteria.push({
+        phoneNumber: new RegExp(this.escapeRegex(phoneTerm), 'i'),
+      });
+    }
+
+    return this.worshipperModel
+      .find({
+        isDeleted: { $ne: true },
+        $or: searchCriteria,
+      })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .select(
+        '_id worshipperNumber fullName age gender phoneNumber email areaId zoneId isActive',
+      )
+      .exec();
+  }
+
   async create(
     input: CreateWorshipperDto,
     actorId: Types.ObjectId,
@@ -239,5 +277,9 @@ export class WorshippersService {
     if (typeof id !== 'string' || !Types.ObjectId.isValid(id)) {
       throw new BadRequestException(`${field} ID must be a valid MongoDB ID`);
     }
+  }
+
+  private escapeRegex(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 }
