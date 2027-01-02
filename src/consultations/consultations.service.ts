@@ -23,9 +23,11 @@ import {
   MedicalHistoryType,
 } from '../infrastructure/models/medical-history-entry.schema.js';
 import {
+  MEDICINE_AVAILABILITY_STATUSES,
   Prescription,
   PrescriptionDocument,
 } from '../infrastructure/models/prescription.schema.js';
+import type { MedicineAvailabilityStatus } from '../infrastructure/models/prescription.schema.js';
 import { QueueEntry } from '../infrastructure/models/queue-entry.schema.js';
 import { Worshipper } from '../infrastructure/models/worshipper.schema.js';
 import type {
@@ -164,7 +166,7 @@ export class ConsultationsService {
       medicalHistory,
       previousRequests,
       previousPrescriptions,
-      outstandingRequests,
+      currentRequests,
     ] = await Promise.all([
       this.historyModel
         .find({
@@ -191,12 +193,18 @@ export class ConsultationsService {
       this.requestModel
         .find({
           consultationId: consultation._id,
-          status: { $in: ACTIVE_REQUEST_STATUSES },
           isDeleted: { $ne: true },
         })
         .sort({ createdAt: 1 })
         .exec(),
     ]);
+    const completedRequests = currentRequests.filter(
+      (request) => request.status === 'completed',
+    );
+    const outstandingRequests = currentRequests.filter(
+      (request) =>
+        request.status === 'requested' || request.status === 'in_progress',
+    );
 
     const previousVisits = previousConsultations.map((visit) => ({
       consultation: visit,
@@ -219,6 +227,7 @@ export class ConsultationsService {
       consultation,
       medicalHistory,
       previousVisits,
+      completedRequests,
       outstandingRequests,
     };
   }
@@ -436,6 +445,35 @@ export class ConsultationsService {
       prescription.status = 'discontinued';
       prescription.discontinuedAt = new Date();
     }
+    prescription.updatedBy = actorId;
+    return prescription.save();
+  }
+
+  async updatePrescriptionAvailability(
+    consultationId: string,
+    prescriptionId: string,
+    availabilityStatus: MedicineAvailabilityStatus,
+    actorId: Types.ObjectId,
+  ): Promise<PrescriptionDocument> {
+    if (!MEDICINE_AVAILABILITY_STATUSES.includes(availabilityStatus)) {
+      throw new BadRequestException(
+        'Availability status must be available or not_available',
+      );
+    }
+
+    const prescription = await this.findPrescription(
+      consultationId,
+      prescriptionId,
+    );
+    if (prescription.status !== 'active') {
+      throw new ConflictException(
+        'Availability can only be checked for an active prescription',
+      );
+    }
+
+    prescription.availabilityStatus = availabilityStatus;
+    prescription.availabilityCheckedAt = new Date();
+    prescription.availabilityCheckedBy = actorId;
     prescription.updatedBy = actorId;
     return prescription.save();
   }

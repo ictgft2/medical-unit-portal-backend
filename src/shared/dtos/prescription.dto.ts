@@ -1,4 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type { MedicineAvailabilityStatus } from '../../infrastructure/models/prescription.schema.js';
+
 export class CreatePrescriptionDto {
   @ApiProperty({ example: 'Medication name' })
   medicationName: string;
@@ -31,4 +33,13 @@ export class UpdatePrescriptionDto {
 
   @ApiPropertyOptional({ maxLength: 2000 })
   instructions?: string;
+}
+
+export class UpdatePrescriptionAvailabilityDto {
+  @ApiProperty({
+    enum: ['available', 'not_available'],
+    description:
+      'Availability across the Medical Service Unit stores; this does not record dispensing.',
+  })
+  availabilityStatus: MedicineAvailabilityStatus;
 }

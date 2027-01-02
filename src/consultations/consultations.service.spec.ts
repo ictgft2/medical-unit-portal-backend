@@ -8,6 +8,83 @@ import { Worshipper } from '../infrastructure/models/worshipper.schema.js';
 import { ConsultationsService } from './consultations.service.js';
 
 describe('ConsultationsService', () => {
+  it.each(['available', 'not_available'] as const)(
+    'records medicine availability as %s without recording dispensing',
+    async (availabilityStatus) => {
+      const consultationId = new Types.ObjectId();
+      const prescription = {
+        status: 'active',
+        save: vi.fn().mockResolvedValue(undefined),
+      };
+      const consultationModel = {
+        findOne: vi.fn().mockReturnValue(execQuery({ _id: consultationId })),
+      };
+      const prescriptionModel = {
+        findOne: vi.fn().mockReturnValue(execQuery(prescription)),
+      };
+      const service = createService({ consultationModel, prescriptionModel });
+      const actorId = new Types.ObjectId();
+
+      await service.updatePrescriptionAvailability(
+        consultationId.toString(),
+        new Types.ObjectId().toString(),
+        availabilityStatus,
+        actorId,
+      );
+
+      expect(prescription.availabilityStatus).toBe(availabilityStatus);
+      expect(prescription.availabilityCheckedAt).toBeInstanceOf(Date);
+      expect(prescription.availabilityCheckedBy).toBe(actorId);
+      expect(prescription.updatedBy).toBe(actorId);
+      expect(prescription).not.toHaveProperty('dispensedQuantity');
+      expect(prescription.save).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('returns completed results and outstanding requests for the current visit independently', async () => {
+    const consultation = {
+      _id: new Types.ObjectId(),
+      worshipperId: new Types.ObjectId(),
+      status: 'in_progress',
+      populate: vi.fn().mockResolvedValue(undefined),
+    };
+    const completedLab = {
+      _id: new Types.ObjectId(),
+      consultationId: consultation._id,
+      type: 'laboratory',
+      status: 'completed',
+      resultDetails: { result: 'Normal' },
+    };
+    const pendingVitals = {
+      _id: new Types.ObjectId(),
+      consultationId: consultation._id,
+      type: 'vital_signs',
+      status: 'in_progress',
+    };
+    const consultationModel = {
+      findOne: vi.fn().mockReturnValue(execQuery(consultation)),
+      find: vi.fn().mockReturnValue(sortedQuery([])),
+    };
+    const requestModel = {
+      find: vi.fn().mockReturnValue(sortedQuery([completedLab, pendingVitals])),
+    };
+    const service = createService({
+      consultationModel,
+      requestModel,
+      historyModel: { find: vi.fn().mockReturnValue(sortedQuery([])) },
+      prescriptionModel: { find: vi.fn().mockReturnValue(sortedQuery([])) },
+    });
+
+    const context = await service.context(consultation._id.toString());
+
+    expect(context.completedRequests).toEqual([completedLab]);
+    expect(context.outstandingRequests).toEqual([pendingVitals]);
+    expect(requestModel.find).toHaveBeenCalledWith({
+      consultationId: consultation._id,
+      isDeleted: { $ne: true },
+    });
+  });
+
   it('creates a consultation linked to an in-progress queue and worshipper', async () => {
     const queueEntry = {
       _id: new Types.ObjectId(),
@@ -119,6 +196,16 @@ function execQuery(value: unknown) {
   return {
     exec: vi.fn().mockResolvedValue(value),
   };
+}
+
+function sortedQuery(value: unknown) {
+  const exec = vi.fn().mockResolvedValue(value);
+  const sorted = {
+    exec,
+    populate: vi.fn().mockReturnValue({ exec }),
+  };
+  const sort = vi.fn().mockReturnValue(sorted);
+  return { sort };
 }
 
 function selectQuery(value: unknown) {
