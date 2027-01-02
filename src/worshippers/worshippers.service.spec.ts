@@ -23,6 +23,72 @@ describe('WorshippersService', () => {
     zoneId: zone._id.toString(),
   };
 
+  it('searches non-deleted records by number, name, email, or phone with a result cap', async () => {
+    const matches = [{ _id: new Types.ObjectId() }];
+    const exec = vi.fn().mockResolvedValue(matches);
+    const select = vi.fn().mockReturnValue({ exec });
+    const limit = vi.fn().mockReturnValue({ select });
+    const sort = vi.fn().mockReturnValue({ limit });
+    const find = vi.fn().mockReturnValue({ sort });
+    const service = new WorshippersService(
+      { find } as unknown as Model<Worshipper>,
+      {} as Model<Area>,
+      {} as Model<Zone>,
+    );
+
+    await expect(service.search('Jane (Doe)')).resolves.toBe(matches);
+
+    expect(find).toHaveBeenCalledWith({
+      isDeleted: { $ne: true },
+      $or: [
+        { worshipperNumber: /Jane \(Doe\)/i },
+        { fullName: /Jane \(Doe\)/i },
+        { email: /Jane \(Doe\)/i },
+        { phoneNumber: /JaneDoe/i },
+      ],
+    });
+    expect(limit).toHaveBeenCalledWith(20);
+    expect(select).toHaveBeenCalledWith(
+      '_id worshipperNumber fullName age gender phoneNumber email areaId zoneId isActive',
+    );
+  });
+
+  it('rejects empty search queries', async () => {
+    const find = vi.fn();
+    const service = new WorshippersService(
+      { find } as unknown as Model<Worshipper>,
+      {} as Model<Area>,
+      {} as Model<Zone>,
+    );
+
+    await expect(service.search('  ')).rejects.toThrow(BadRequestException);
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it('does not turn punctuation-only phone queries into a match-all search', async () => {
+    const exec = vi.fn().mockResolvedValue([]);
+    const select = vi.fn().mockReturnValue({ exec });
+    const limit = vi.fn().mockReturnValue({ select });
+    const sort = vi.fn().mockReturnValue({ limit });
+    const find = vi.fn().mockReturnValue({ sort });
+    const service = new WorshippersService(
+      { find } as unknown as Model<Worshipper>,
+      {} as Model<Area>,
+      {} as Model<Zone>,
+    );
+
+    await service.search('---');
+
+    expect(find).toHaveBeenCalledWith({
+      isDeleted: { $ne: true },
+      $or: [
+        { worshipperNumber: /---/i },
+        { fullName: /---/i },
+        { email: /---/i },
+      ],
+    });
+  });
+
   it('creates a worshipper linked to a zone in the selected area', async () => {
     const findWorshipper = vi.fn().mockReturnValue(query(null));
     const findArea = vi.fn().mockReturnValue(query(area));
