@@ -21,6 +21,25 @@ export const CONSULTATION_REQUEST_STATUSES = [
 export type ConsultationRequestStatus =
   (typeof CONSULTATION_REQUEST_STATUSES)[number];
 
+@Schema({ _id: false })
+export class LaboratoryRequestWorkflow {
+  @Prop()
+  identityConfirmedAt?: Date;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
+  identityConfirmedBy?: Types.ObjectId;
+
+  @Prop()
+  sampleCollectedAt?: Date;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
+  sampleCollectedBy?: Types.ObjectId;
+}
+
+export const LaboratoryRequestWorkflowSchema = SchemaFactory.createForClass(
+  LaboratoryRequestWorkflow,
+);
+
 @Schema({ timestamps: true })
 export class ConsultationRequest extends Auditable {
   @Prop({
@@ -68,6 +87,9 @@ export class ConsultationRequest extends Auditable {
   @Prop({ trim: true, maxlength: 4000 })
   resultNotes?: string;
 
+  @Prop({ type: LaboratoryRequestWorkflowSchema })
+  laboratoryWorkflow?: LaboratoryRequestWorkflow;
+
   @Prop()
   completedAt?: Date;
 
@@ -81,3 +103,4 @@ export const ConsultationRequestSchema =
 ConsultationRequestSchema.plugin(AuditPlugin);
 ConsultationRequestSchema.index({ consultationId: 1, createdAt: 1 });
 ConsultationRequestSchema.index({ worshipperId: 1, status: 1, createdAt: -1 });
+ConsultationRequestSchema.index({ type: 1, status: 1, createdAt: 1 });

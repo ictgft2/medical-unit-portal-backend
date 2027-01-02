@@ -12,6 +12,7 @@ import { ZonesModule } from './zones/zones.module.js';
 import { WorshippersModule } from './worshippers/worshippers.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { ConsultationsModule } from './consultations/consultations.module.js';
+import { LaboratoryModule } from './laboratory/laboratory.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { ConsultationsModule } from './consultations/consultations.module.js';
     WorshippersModule,
     QueuesModule,
     ConsultationsModule,
+    LaboratoryModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -324,6 +324,11 @@ export class ConsultationsService {
     actorId: Types.ObjectId,
   ): Promise<ConsultationRequestDocument> {
     const request = await this.findRequest(consultationId, requestId);
+    if (request.type === 'laboratory') {
+      throw new ConflictException(
+        'Laboratory requests must be processed through the Laboratory module',
+      );
+    }
     if (changes.status !== undefined) {
       this.validateRequestTransition(request.status, changes.status);
       request.status = changes.status;
