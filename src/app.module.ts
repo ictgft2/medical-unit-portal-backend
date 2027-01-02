@@ -13,6 +13,7 @@ import { WorshippersModule } from './worshippers/worshippers.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { ConsultationsModule } from './consultations/consultations.module.js';
 import { LaboratoryModule } from './laboratory/laboratory.module.js';
+import { NursingModule } from './nursing/nursing.module.js';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { LaboratoryModule } from './laboratory/laboratory.module.js';
     QueuesModule,
     ConsultationsModule,
     LaboratoryModule,
+    NursingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

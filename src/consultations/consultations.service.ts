@@ -22,6 +22,7 @@ import {
   MedicalHistoryEntryDocument,
   MedicalHistoryType,
 } from '../infrastructure/models/medical-history-entry.schema.js';
+import { NursingServiceRecord } from '../infrastructure/models/nursing-service-record.schema.js';
 import {
   MEDICINE_AVAILABILITY_STATUSES,
   Prescription,
@@ -61,6 +62,8 @@ export class ConsultationsService {
     private readonly prescriptionModel: Model<Prescription>,
     @InjectModel(MedicalHistoryEntry.name)
     private readonly historyModel: Model<MedicalHistoryEntry>,
+    @InjectModel(NursingServiceRecord.name)
+    private readonly nursingRecordModel: Model<NursingServiceRecord>,
     @InjectModel(QueueEntry.name)
     private readonly queueModel: Model<QueueEntry>,
     @InjectModel(Worshipper.name)
@@ -162,11 +165,16 @@ export class ConsultationsService {
       .exec();
 
     const previousIds = previousConsultations.map((visit) => visit._id);
+    const visitQueueEntryIds = [
+      consultation.queueEntryId,
+      ...previousConsultations.map((visit) => visit.queueEntryId),
+    ];
     const [
       medicalHistory,
       previousRequests,
       previousPrescriptions,
       currentRequests,
+      nursingRecords,
     ] = await Promise.all([
       this.historyModel
         .find({
@@ -197,6 +205,13 @@ export class ConsultationsService {
         })
         .sort({ createdAt: 1 })
         .exec(),
+      this.nursingRecordModel
+        .find({
+          queueEntryId: { $in: visitQueueEntryIds },
+          isDeleted: { $ne: true },
+        })
+        .sort({ performedAt: -1 })
+        .exec(),
     ]);
     const completedRequests = currentRequests.filter(
       (request) => request.status === 'completed',
@@ -215,7 +230,15 @@ export class ConsultationsService {
         (prescription) =>
           prescription.consultationId.toString() === visit._id.toString(),
       ),
+      nursingRecords: nursingRecords.filter(
+        (record) =>
+          record.queueEntryId.toString() === visit.queueEntryId.toString(),
+      ),
     }));
+    const currentNursingRecords = nursingRecords.filter(
+      (record) =>
+        record.queueEntryId.toString() === consultation.queueEntryId.toString(),
+    );
 
     await consultation.populate([
       { path: 'worshipperId', select: 'fullName worshipperNumber' },
@@ -229,6 +252,7 @@ export class ConsultationsService {
       previousVisits,
       completedRequests,
       outstandingRequests,
+      nursingRecords: currentNursingRecords,
     };
   }
 
@@ -324,9 +348,13 @@ export class ConsultationsService {
     actorId: Types.ObjectId,
   ): Promise<ConsultationRequestDocument> {
     const request = await this.findRequest(consultationId, requestId);
-    if (request.type === 'laboratory') {
+    if (
+      request.type === 'laboratory' ||
+      request.type === 'vital_signs' ||
+      request.type === 'injection'
+    ) {
       throw new ConflictException(
-        'Laboratory requests must be processed through the Laboratory module',
+        'Laboratory and Nursing requests must be processed through their unit modules',
       );
     }
     if (changes.status !== undefined) {

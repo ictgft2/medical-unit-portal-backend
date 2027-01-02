@@ -3,6 +3,7 @@ import { Model, Types } from 'mongoose';
 import { Consultation } from '../infrastructure/models/consultation.schema.js';
 import { ConsultationRequest } from '../infrastructure/models/consultation-request.schema.js';
 import { MedicalHistoryEntry } from '../infrastructure/models/medical-history-entry.schema.js';
+import { NursingServiceRecord } from '../infrastructure/models/nursing-service-record.schema.js';
 import { Prescription } from '../infrastructure/models/prescription.schema.js';
 import { QueueEntry } from '../infrastructure/models/queue-entry.schema.js';
 import { Worshipper } from '../infrastructure/models/worshipper.schema.js';
@@ -46,6 +47,7 @@ describe('ConsultationsService', () => {
     const consultation = {
       _id: new Types.ObjectId(),
       worshipperId: new Types.ObjectId(),
+      queueEntryId: new Types.ObjectId(),
       status: 'in_progress',
       populate: vi.fn().mockResolvedValue(undefined),
     };
@@ -62,6 +64,11 @@ describe('ConsultationsService', () => {
       type: 'vital_signs',
       status: 'in_progress',
     };
+    const nursingVitals = {
+      queueEntryId: consultation.queueEntryId,
+      type: 'vital_signs',
+      details: { heartRateBpm: 75 },
+    };
     const consultationModel = {
       findOne: vi.fn().mockReturnValue(execQuery(consultation)),
       find: vi.fn().mockReturnValue(sortedQuery([])),
@@ -74,12 +81,16 @@ describe('ConsultationsService', () => {
       requestModel,
       historyModel: { find: vi.fn().mockReturnValue(sortedQuery([])) },
       prescriptionModel: { find: vi.fn().mockReturnValue(sortedQuery([])) },
+      nursingRecordModel: {
+        find: vi.fn().mockReturnValue(sortedQuery([nursingVitals])),
+      },
     });
 
     const context = await service.context(consultation._id.toString());
 
     expect(context.completedRequests).toEqual([completedLab]);
     expect(context.outstandingRequests).toEqual([pendingVitals]);
+    expect(context.nursingRecords).toEqual([nursingVitals]);
     expect(requestModel.find).toHaveBeenCalledWith({
       consultationId: consultation._id,
       isDeleted: { $ne: true },
@@ -174,7 +185,7 @@ describe('ConsultationsService', () => {
     );
   });
 
-  it('requires laboratory requests to be updated through the laboratory workflow', async () => {
+  it('requires laboratory and Nursing requests to be updated through their unit workflows', async () => {
     const consultationId = new Types.ObjectId();
     const request = {
       _id: new Types.ObjectId(),
@@ -209,6 +220,7 @@ function createService(models: {
   requestModel?: Partial<Model<ConsultationRequest>>;
   prescriptionModel?: Partial<Model<Prescription>>;
   historyModel?: Partial<Model<MedicalHistoryEntry>>;
+  nursingRecordModel?: Partial<Model<NursingServiceRecord>>;
   queueModel?: Partial<Model<QueueEntry>>;
   worshipperModel?: Partial<Model<Worshipper>>;
 }): ConsultationsService {
@@ -217,6 +229,7 @@ function createService(models: {
     (models.requestModel ?? {}) as Model<ConsultationRequest>,
     (models.prescriptionModel ?? {}) as Model<Prescription>,
     (models.historyModel ?? {}) as Model<MedicalHistoryEntry>,
+    (models.nursingRecordModel ?? {}) as Model<NursingServiceRecord>,
     (models.queueModel ?? {}) as Model<QueueEntry>,
     (models.worshipperModel ?? {}) as Model<Worshipper>,
   );
