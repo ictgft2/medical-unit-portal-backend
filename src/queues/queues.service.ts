@@ -7,12 +7,18 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { QueueCounter } from '../infrastructure/models/queue-counter.schema.js';
+import { QueueConfiguration } from '../infrastructure/models/queue-configuration.schema.js';
 import {
   QueueEntry,
   QueueEntryDocument,
+  QueuePriorityReason,
   QueueStatus,
 } from '../infrastructure/models/queue-entry.schema.js';
 import { Worshipper } from '../infrastructure/models/worshipper.schema.js';
+import { calculateAge } from '../shared/utils/age.js';
+
+const DEFAULT_ELDERLY_PRIORITY_AGE = 65;
+const STAFF_PRIORITY_REASONS = new Set(['nursing_mother', 'emergency']);
 
 @Injectable()
 export class QueuesService {
@@ -21,6 +27,8 @@ export class QueuesService {
     private readonly queueModel: Model<QueueEntry>,
     @InjectModel(QueueCounter.name)
     private readonly counterModel: Model<QueueCounter>,
+    @InjectModel(QueueConfiguration.name)
+    private readonly configurationModel: Model<QueueConfiguration>,
     @InjectModel(Worshipper.name)
     private readonly worshipperModel: Model<Worshipper>,
   ) {}
@@ -29,9 +37,56 @@ export class QueuesService {
     const queueDate = this.resolveQueueDate(date);
     return this.queueModel
       .find({ queueDate })
+      .sort({ priorityRank: -1, queueNumber: 1 })
+      .populate('worshipperId', 'fullName worshipperNumber')
+      .exec();
+  }
+
+  async listEmergencies(date?: string): Promise<QueueEntryDocument[]> {
+    const queueDate = this.resolveQueueDate(date);
+    return this.queueModel
+      .find({
+        queueDate,
+        status: 'waiting',
+        priorityReasons: 'emergency',
+      })
       .sort({ queueNumber: 1 })
       .populate('worshipperId', 'fullName worshipperNumber')
       .exec();
+  }
+
+  async getSettings(actorId: Types.ObjectId): Promise<QueueConfiguration> {
+    return this.getOrCreateConfiguration(actorId);
+  }
+
+  async updateSettings(
+    elderlyPriorityAge: number,
+    actorId: Types.ObjectId,
+  ): Promise<QueueConfiguration> {
+    if (
+      !Number.isInteger(elderlyPriorityAge) ||
+      elderlyPriorityAge < 1 ||
+      elderlyPriorityAge > 120
+    ) {
+      throw new BadRequestException(
+        'Elderly priority age must be a whole number between 1 and 120',
+      );
+    }
+
+    const configuration = await this.configurationModel
+      .findOneAndUpdate(
+        { key: 'queue' },
+        {
+          $set: { elderlyPriorityAge, updatedBy: actorId },
+          $setOnInsert: { key: 'queue', createdBy: actorId },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      )
+      .exec();
+    if (!configuration) {
+      throw new Error('Queue configuration update returned no document');
+    }
+    return configuration;
   }
 
   async get(id: string): Promise<QueueEntryDocument> {
@@ -42,9 +97,17 @@ export class QueuesService {
   async enqueue(
     worshipperId: string,
     actorId: Types.ObjectId,
+    requestedReasons: ('nursing_mother' | 'emergency')[] = [],
   ): Promise<QueueEntryDocument> {
     if (!Types.ObjectId.isValid(worshipperId)) {
       throw new BadRequestException('Invalid worshipper ID');
+    }
+    if (
+      !Array.isArray(requestedReasons) ||
+      requestedReasons.some((reason) => !STAFF_PRIORITY_REASONS.has(reason)) ||
+      new Set(requestedReasons).size !== requestedReasons.length
+    ) {
+      throw new BadRequestException('Invalid queue priority reasons');
     }
 
     const worshipper = await this.worshipperModel
@@ -53,7 +116,7 @@ export class QueuesService {
         isActive: { $ne: false },
         isDeleted: { $ne: true },
       })
-      .select('_id')
+      .select('_id age dateOfBirth')
       .exec();
     if (!worshipper) {
       throw new NotFoundException('Active worshipper not found');
@@ -74,12 +137,26 @@ export class QueuesService {
       );
     }
 
+    const configuration = await this.getOrCreateConfiguration(actorId);
+    const worshipperAge = this.currentAge(worshipper);
+    const priorityReasons: QueuePriorityReason[] = [
+      ...(worshipperAge >= configuration.elderlyPriorityAge
+        ? ['elderly' as const]
+        : []),
+      ...requestedReasons,
+    ];
     const queueNumber = await this.nextNumber(queueDate, actorId);
     try {
       return await this.queueModel.create({
         queueDate,
         queueNumber,
         worshipperId: worshipper._id,
+        priorityReasons,
+        priorityRank: priorityReasons.length > 0 ? 1 : 0,
+        elderlyPriorityAgeThreshold: configuration.elderlyPriorityAge,
+        ...(priorityReasons.length > 0
+          ? { priorityMarkedAt: new Date(), priorityMarkedBy: actorId }
+          : {}),
         status: 'waiting',
         createdBy: actorId,
         updatedBy: actorId,
@@ -98,7 +175,43 @@ export class QueuesService {
     const queueDate = this.resolveQueueDate();
     const entry = await this.queueModel
       .findOneAndUpdate(
-        { queueDate, status: 'waiting' },
+        {
+          queueDate,
+          status: 'waiting',
+          priorityReasons: { $ne: 'emergency' },
+        },
+        {
+          $set: {
+            status: 'in_progress',
+            startedAt: new Date(),
+            startedBy: actorId,
+            updatedBy: actorId,
+          },
+        },
+        { sort: { priorityRank: -1, queueNumber: 1 }, new: true },
+      )
+      .populate('worshipperId', 'fullName worshipperNumber')
+      .exec();
+
+    if (!entry) {
+      throw new NotFoundException(
+        'No worshippers are waiting in today’s queue',
+      );
+    }
+    return entry;
+  }
+
+  async callNextEmergency(
+    actorId: Types.ObjectId,
+  ): Promise<QueueEntryDocument> {
+    const queueDate = this.resolveQueueDate();
+    const entry = await this.queueModel
+      .findOneAndUpdate(
+        {
+          queueDate,
+          status: 'waiting',
+          priorityReasons: 'emergency',
+        },
         {
           $set: {
             status: 'in_progress',
@@ -114,10 +227,84 @@ export class QueuesService {
 
     if (!entry) {
       throw new NotFoundException(
-        'No worshippers are waiting in today’s queue',
+        'No emergency cases are waiting for clinical staff',
       );
     }
     return entry;
+  }
+
+  async updatePriority(
+    id: string,
+    requestedReasons: ('nursing_mother' | 'emergency')[],
+    actorId: Types.ObjectId,
+  ): Promise<QueueEntryDocument> {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid queue entry ID');
+    }
+    if (
+      !Array.isArray(requestedReasons) ||
+      requestedReasons.some((reason) => !STAFF_PRIORITY_REASONS.has(reason)) ||
+      new Set(requestedReasons).size !== requestedReasons.length
+    ) {
+      throw new BadRequestException(
+        'Priority reasons may only include nursing_mother and emergency without duplicates',
+      );
+    }
+
+    const entry = await this.queueModel
+      .findOne({ _id: id, status: 'waiting' })
+      .select('_id worshipperId elderlyPriorityAgeThreshold')
+      .exec();
+    if (!entry) {
+      throw new NotFoundException(
+        'Priority can only be changed for a waiting queue entry',
+      );
+    }
+    const worshipper = await this.worshipperModel
+      .findById(entry.worshipperId)
+      .select('age dateOfBirth')
+      .exec();
+    if (!worshipper) {
+      throw new NotFoundException('Worshipper not found');
+    }
+    const configuration = await this.getOrCreateConfiguration(actorId);
+    const elderlyPriorityAge =
+      entry.elderlyPriorityAgeThreshold ?? configuration.elderlyPriorityAge;
+    const worshipperAge = this.currentAge(worshipper);
+    const priorityReasons: QueuePriorityReason[] = [
+      ...(worshipperAge >= elderlyPriorityAge ? ['elderly' as const] : []),
+      ...requestedReasons,
+    ];
+
+    const priorityUpdate: Record<string, unknown> = {
+      $set: {
+        priorityReasons,
+        priorityRank: priorityReasons.some((reason) => reason !== 'emergency')
+          ? 1
+          : 0,
+        elderlyPriorityAgeThreshold: elderlyPriorityAge,
+        updatedBy: actorId,
+        ...(priorityReasons.length > 0
+          ? { priorityMarkedAt: new Date(), priorityMarkedBy: actorId }
+          : {}),
+      },
+    };
+    if (priorityReasons.length === 0) {
+      priorityUpdate.$unset = { priorityMarkedAt: 1, priorityMarkedBy: 1 };
+    }
+
+    const updatedEntry = await this.queueModel
+      .findOneAndUpdate({ _id: entry._id, status: 'waiting' }, priorityUpdate, {
+        new: true,
+      })
+      .populate('worshipperId', 'fullName worshipperNumber')
+      .exec();
+    if (!updatedEntry) {
+      throw new NotFoundException(
+        'Priority can only be changed for a waiting queue entry',
+      );
+    }
+    return updatedEntry;
   }
 
   async complete(
@@ -223,6 +410,35 @@ export class QueuesService {
       }
     }
     throw new ConflictException('Could not allocate a queue number');
+  }
+
+  private async getOrCreateConfiguration(
+    actorId: Types.ObjectId,
+  ): Promise<QueueConfiguration> {
+    const configuration = await this.configurationModel
+      .findOneAndUpdate(
+        { key: 'queue' },
+        {
+          $setOnInsert: {
+            key: 'queue',
+            elderlyPriorityAge: DEFAULT_ELDERLY_PRIORITY_AGE,
+            createdBy: actorId,
+            updatedBy: actorId,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      )
+      .exec();
+    if (!configuration) {
+      throw new Error('Queue configuration lookup returned no document');
+    }
+    return configuration;
+  }
+
+  private currentAge(worshipper: Pick<Worshipper, 'age' | 'dateOfBirth'>) {
+    return worshipper.dateOfBirth
+      ? calculateAge(worshipper.dateOfBirth)
+      : worshipper.age;
   }
 
   private async findById(id: string): Promise<QueueEntryDocument> {

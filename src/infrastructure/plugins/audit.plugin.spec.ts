@@ -4,6 +4,7 @@ import { ConsultationSchema } from '../models/consultation.schema.js';
 import { MedicalHistoryEntrySchema } from '../models/medical-history-entry.schema.js';
 import { PrescriptionSchema } from '../models/prescription.schema.js';
 import { QueueCounterSchema } from '../models/queue-counter.schema.js';
+import { QueueConfigurationSchema } from '../models/queue-configuration.schema.js';
 import { QueueEntrySchema } from '../models/queue-entry.schema.js';
 import { RoleSchema } from '../models/role.schema.js';
 import { UserSchema } from '../models/user.schema.js';
@@ -18,6 +19,7 @@ describe('AuditPlugin', () => {
     UserSchema,
     WorshipperSchema,
     QueueCounterSchema,
+    QueueConfigurationSchema,
     QueueEntrySchema,
     ConsultationSchema,
     ConsultationRequestSchema,

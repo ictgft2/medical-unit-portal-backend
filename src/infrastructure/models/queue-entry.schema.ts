@@ -10,6 +10,12 @@ export const QUEUE_STATUSES = [
 ] as const;
 
 export type QueueStatus = (typeof QUEUE_STATUSES)[number];
+export const QUEUE_PRIORITY_REASONS = [
+  'elderly',
+  'nursing_mother',
+  'emergency',
+] as const;
+export type QueuePriorityReason = (typeof QUEUE_PRIORITY_REASONS)[number];
 
 @Schema({ timestamps: true })
 export class QueueEntry extends Auditable {
@@ -25,6 +31,21 @@ export class QueueEntry extends Auditable {
     required: true,
   })
   worshipperId: Types.ObjectId;
+
+  @Prop({ type: [String], enum: QUEUE_PRIORITY_REASONS, default: [] })
+  priorityReasons: QueuePriorityReason[];
+
+  @Prop({ required: true, min: 0, max: 1, default: 0 })
+  priorityRank: number;
+
+  @Prop({ min: 1, max: 120 })
+  elderlyPriorityAgeThreshold?: number;
+
+  @Prop()
+  priorityMarkedAt?: Date;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
+  priorityMarkedBy?: Types.ObjectId;
 
   @Prop({
     type: String,

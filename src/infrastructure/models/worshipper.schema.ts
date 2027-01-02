@@ -10,6 +10,9 @@ export class Worshipper extends Auditable {
   @Prop({ required: true, min: 0, max: 120 })
   age: number;
 
+  @Prop({ trim: true, match: /^\d{4}-\d{2}-\d{2}$/ })
+  dateOfBirth?: string;
+
   @Prop({ required: true, enum: ['Male', 'Female'] })
   gender: 'Male' | 'Female';
 
