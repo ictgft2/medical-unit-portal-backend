@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { Model, Types } from 'mongoose';
 import { Consultation } from '../infrastructure/models/consultation.schema.js';
 import { ConsultationRequest } from '../infrastructure/models/consultation-request.schema.js';
@@ -171,6 +172,35 @@ describe('ConsultationsService', () => {
         details: { heartRateBpm: 72, notes: undefined },
       }),
     );
+  });
+
+  it('requires laboratory requests to be updated through the laboratory workflow', async () => {
+    const consultationId = new Types.ObjectId();
+    const request = {
+      _id: new Types.ObjectId(),
+      type: 'laboratory',
+      status: 'requested',
+    };
+    const consultationModel = {
+      findOne: vi
+        .fn()
+        .mockReturnValue(
+          execQuery({ _id: consultationId, status: 'in_progress' }),
+        ),
+    };
+    const requestModel = {
+      findOne: vi.fn().mockReturnValue(execQuery(request)),
+    };
+    const service = createService({ consultationModel, requestModel });
+
+    await expect(
+      service.updateRequest(
+        consultationId.toString(),
+        request._id.toString(),
+        { status: 'completed', resultNotes: 'Result' },
+        new Types.ObjectId(),
+      ),
+    ).rejects.toThrow(ConflictException);
   });
 });
 
