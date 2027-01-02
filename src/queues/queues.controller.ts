@@ -20,7 +20,11 @@ import {
 } from '@nestjs/swagger';
 import type { UserDocument } from '../infrastructure/models/user.schema.js';
 import { RolesPolicy } from '../roles/roles.policy.js';
-import { CreateQueueEntryDto } from '../shared/dtos/create-queue-entry.dto.js';
+import {
+  CreateQueueEntryDto,
+  UpdateQueuePriorityDto,
+} from '../shared/dtos/create-queue-entry.dto.js';
+import { UpdateQueueConfigurationDto } from '../shared/dtos/queue-configuration.dto.js';
 import { QueuesService } from './queues.service.js';
 
 @Controller('queues')
@@ -41,12 +45,59 @@ export class QueuesController {
     return this.queuesService.enqueue(body.worshipperId, request.user._id);
   }
 
+  @Post('emergencies')
+  @Can(RolesPolicy, 'hasPermission', () => ['queues:prioritize'])
+  @ApiOperation({
+    summary: 'Check in an emergency case directly to the clinical worklist',
+  })
+  @ApiCreatedResponse({
+    description: 'Emergency case routed to clinical staff',
+  })
+  enqueueEmergency(
+    @Body() body: CreateQueueEntryDto,
+    @Req() request: { user: UserDocument },
+  ) {
+    return this.queuesService.enqueue(body.worshipperId, request.user._id, [
+      'emergency',
+    ]);
+  }
+
   @Get()
   @Can(RolesPolicy, 'hasPermission', () => ['queues:read'])
   @ApiOperation({ summary: 'List queue entries for a date (today by default)' })
   @ApiOkResponse({ description: 'Queue entries returned' })
   list(@Query('date') date?: string) {
     return this.queuesService.list(date);
+  }
+
+  @Get('emergencies')
+  @Can(RolesPolicy, 'hasPermission', () => ['queues:clinical'])
+  @ApiOperation({ summary: 'List waiting emergency cases for clinical staff' })
+  @ApiOkResponse({ description: 'Emergency worklist returned' })
+  listEmergencies(@Query('date') date?: string) {
+    return this.queuesService.listEmergencies(date);
+  }
+
+  @Get('settings')
+  @Can(RolesPolicy, 'hasPermission', () => ['queues:read'])
+  @ApiOperation({ summary: 'Get queue configuration' })
+  @ApiOkResponse({ description: 'Queue configuration returned' })
+  getSettings(@Req() request: { user: UserDocument }) {
+    return this.queuesService.getSettings(request.user._id);
+  }
+
+  @Patch('settings')
+  @Can(RolesPolicy, 'hasPermission', () => ['queues:configure'])
+  @ApiOperation({ summary: 'Update queue configuration' })
+  @ApiOkResponse({ description: 'Queue configuration updated' })
+  updateSettings(
+    @Body() body: UpdateQueueConfigurationDto,
+    @Req() request: { user: UserDocument },
+  ) {
+    return this.queuesService.updateSettings(
+      body.elderlyPriorityAge,
+      request.user._id,
+    );
   }
 
   @Get(':id')
@@ -63,6 +114,30 @@ export class QueuesController {
   @ApiOkResponse({ description: 'Next worshipper marked in progress' })
   callNext(@Req() request: { user: UserDocument }) {
     return this.queuesService.callNext(request.user._id);
+  }
+
+  @Post('call-next-emergency')
+  @Can(RolesPolicy, 'hasPermission', () => ['queues:clinical'])
+  @ApiOperation({ summary: 'Claim the next emergency case for clinical care' })
+  @ApiOkResponse({ description: 'Emergency case claimed by clinical staff' })
+  callNextEmergency(@Req() request: { user: UserDocument }) {
+    return this.queuesService.callNextEmergency(request.user._id);
+  }
+
+  @Patch(':id/priority')
+  @Can(RolesPolicy, 'hasPermission', () => ['queues:prioritize'])
+  @ApiOperation({ summary: 'Mark a waiting queue entry as priority' })
+  @ApiOkResponse({ description: 'Queue priority updated' })
+  updatePriority(
+    @Param('id') id: string,
+    @Body() body: UpdateQueuePriorityDto,
+    @Req() request: { user: UserDocument },
+  ) {
+    return this.queuesService.updatePriority(
+      id,
+      body.priorityReasons,
+      request.user._id,
+    );
   }
 
   @Patch(':id/hold')

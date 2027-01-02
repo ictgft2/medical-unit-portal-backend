@@ -14,6 +14,7 @@ import {
 } from '../infrastructure/models/worshipper.schema.js';
 import { Zone } from '../infrastructure/models/zone.schema.js';
 import type { CreateWorshipperDto } from '../shared/dtos/worshipper.dto.js';
+import { calculateAge } from '../shared/utils/age.js';
 
 @Injectable()
 export class WorshippersService {
@@ -41,6 +42,7 @@ export class WorshippersService {
     const searchCriteria: Record<string, RegExp>[] = [
       { worshipperNumber: textPattern },
       { fullName: textPattern },
+      { dateOfBirth: textPattern },
       { email: textPattern },
     ];
     if (phoneTerm.length > 0) {
@@ -49,7 +51,7 @@ export class WorshippersService {
       });
     }
 
-    return this.worshipperModel
+    const matches = await this.worshipperModel
       .find({
         isDeleted: { $ne: true },
         $or: searchCriteria,
@@ -57,9 +59,15 @@ export class WorshippersService {
       .sort({ createdAt: -1 })
       .limit(20)
       .select(
-        '_id worshipperNumber fullName age gender phoneNumber email areaId zoneId isActive',
+        '_id worshipperNumber fullName age dateOfBirth gender phoneNumber email areaId zoneId isActive',
       )
       .exec();
+    return matches.map((worshipper) => {
+      if (worshipper.dateOfBirth) {
+        worshipper.age = calculateAge(worshipper.dateOfBirth);
+      }
+      return worshipper;
+    });
   }
 
   async create(
@@ -67,7 +75,18 @@ export class WorshippersService {
     actorId: Types.ObjectId,
   ): Promise<WorshipperDocument> {
     const fullName = this.validateFullName(input.fullName);
-    this.validateAge(input.age);
+    const dateOfBirth = this.validateDateOfBirth(input.dateOfBirth);
+    const age = dateOfBirth
+      ? calculateAge(dateOfBirth)
+      : this.validateAge(input.age);
+    if (dateOfBirth && input.age !== undefined) {
+      const suppliedAge = this.validateAge(input.age);
+      if (suppliedAge !== age) {
+        throw new BadRequestException(
+          'Age does not match the supplied date of birth',
+        );
+      }
+    }
     this.validateGender(input.gender);
     const phoneNumber = this.validatePhoneNumber(input.phoneNumber);
     const email = this.validateEmail(input.email);
@@ -99,14 +118,15 @@ export class WorshippersService {
       throw new NotFoundException('Active zone not found in the selected area');
     }
 
-    const duplicateCriteria = [
+    const duplicateCriteria: Record<string, unknown>[] = [
       {
         fullName,
-        age: input.age,
+        age,
         gender: input.gender,
         areaId: area._id,
         zoneId: zone._id,
       },
+      ...(dateOfBirth ? [{ fullName, gender: input.gender, dateOfBirth }] : []),
       ...(email ? [{ email }] : []),
       ...(phoneNumber ? [{ phoneNumber }] : []),
     ];
@@ -126,7 +146,8 @@ export class WorshippersService {
 
     const newWorshipper = {
       fullName,
-      age: input.age,
+      age,
+      dateOfBirth,
       gender: input.gender,
       phoneNumber,
       email,
@@ -215,12 +236,58 @@ export class WorshippersService {
     return fullName.trim();
   }
 
-  private validateAge(age: number): void {
-    if (!Number.isInteger(age) || age < 0 || age > 120) {
+  private validateAge(age: number | undefined): number {
+    if (
+      typeof age !== 'number' ||
+      !Number.isInteger(age) ||
+      age < 0 ||
+      age > 120
+    ) {
       throw new BadRequestException(
-        'Age must be a whole number between 0 and 120',
+        'Age must be a whole number between 0 and 120 when date of birth is not supplied',
       );
     }
+    return age;
+  }
+
+  private validateDateOfBirth(
+    dateOfBirth: string | undefined,
+  ): string | undefined {
+    if (dateOfBirth === undefined) {
+      return undefined;
+    }
+    if (typeof dateOfBirth !== 'string') {
+      throw new BadRequestException(
+        'Date of birth must use the YYYY-MM-DD format',
+      );
+    }
+
+    const normalized = dateOfBirth.trim();
+    if (normalized.length === 0) {
+      return undefined;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+      throw new BadRequestException(
+        'Date of birth must use the YYYY-MM-DD format',
+      );
+    }
+
+    try {
+      const age = calculateAge(normalized);
+      if (age < 0 || age > 120) {
+        throw new BadRequestException(
+          'Date of birth must represent an age between 0 and 120',
+        );
+      }
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      throw new BadRequestException(
+        'Date of birth must be a valid calendar date',
+      );
+    }
+    return normalized;
   }
 
   private validateGender(gender: string): void {

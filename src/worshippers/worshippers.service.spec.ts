@@ -36,20 +36,21 @@ describe('WorshippersService', () => {
       {} as Model<Zone>,
     );
 
-    await expect(service.search('Jane (Doe)')).resolves.toBe(matches);
+    await expect(service.search('Jane (Doe)')).resolves.toEqual(matches);
 
     expect(find).toHaveBeenCalledWith({
       isDeleted: { $ne: true },
       $or: [
         { worshipperNumber: /Jane \(Doe\)/i },
         { fullName: /Jane \(Doe\)/i },
+        { dateOfBirth: /Jane \(Doe\)/i },
         { email: /Jane \(Doe\)/i },
         { phoneNumber: /JaneDoe/i },
       ],
     });
     expect(limit).toHaveBeenCalledWith(20);
     expect(select).toHaveBeenCalledWith(
-      '_id worshipperNumber fullName age gender phoneNumber email areaId zoneId isActive',
+      '_id worshipperNumber fullName age dateOfBirth gender phoneNumber email areaId zoneId isActive',
     );
   });
 
@@ -84,6 +85,7 @@ describe('WorshippersService', () => {
       $or: [
         { worshipperNumber: /---/i },
         { fullName: /---/i },
+        { dateOfBirth: /---/i },
         { email: /---/i },
       ],
     });
@@ -129,6 +131,70 @@ describe('WorshippersService', () => {
       }),
     );
     expect(create.mock.calls[0][0].worshipperNumber).toMatch(/^W-[A-F0-9]{8}$/);
+  });
+
+  it('calculates and stores age from an optional date of birth', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-02T12:00:00.000Z'));
+
+    try {
+      const create = vi.fn().mockResolvedValue({});
+      const service = createService(
+        vi.fn().mockReturnValue(query(null)),
+        vi.fn().mockReturnValue(query(area)),
+        vi.fn().mockReturnValue(query(zone)),
+        create,
+      );
+
+      await service.create(
+        {
+          fullName: input.fullName,
+          age: undefined,
+          gender: input.gender,
+          phoneNumber: input.phoneNumber,
+          email: input.email,
+          dateOfBirth: '1960-01-02',
+          areaId: input.areaId,
+          zoneId: input.zoneId,
+        },
+        new Types.ObjectId(),
+      );
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          age: 67,
+          dateOfBirth: '1960-01-02',
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects a date of birth that does not match a supplied age', async () => {
+    const service = createService(vi.fn(), vi.fn(), vi.fn(), vi.fn());
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2027-01-02T12:00:00.000Z'));
+    try {
+      await expect(
+        service.create(
+          {
+            fullName: input.fullName,
+            age: 40,
+            gender: input.gender,
+            phoneNumber: input.phoneNumber,
+            email: input.email,
+            dateOfBirth: '2000-01-02',
+            areaId: input.areaId,
+            zoneId: input.zoneId,
+          },
+          new Types.ObjectId(),
+        ),
+      ).rejects.toThrow(BadRequestException);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects a zone that does not belong to the selected area', async () => {

@@ -5,6 +5,10 @@ import {
   QueueCounterSchema,
 } from '../infrastructure/models/queue-counter.schema.js';
 import {
+  QueueConfiguration,
+  QueueConfigurationSchema,
+} from '../infrastructure/models/queue-configuration.schema.js';
+import {
   QueueEntry,
   QueueEntrySchema,
 } from '../infrastructure/models/queue-entry.schema.js';
@@ -20,6 +24,7 @@ import { QueuesService } from './queues.service.js';
     MongooseModule.forFeature([
       { name: QueueEntry.name, schema: QueueEntrySchema },
       { name: QueueCounter.name, schema: QueueCounterSchema },
+      { name: QueueConfiguration.name, schema: QueueConfigurationSchema },
       { name: Worshipper.name, schema: WorshipperSchema },
     ]),
   ],

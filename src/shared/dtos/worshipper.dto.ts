@@ -4,8 +4,20 @@ export class CreateWorshipperDto {
   @ApiProperty({ example: 'Jane Doe', maxLength: 120 })
   fullName: string;
 
-  @ApiProperty({ example: 34, minimum: 0, maximum: 120 })
-  age: number;
+  @ApiPropertyOptional({
+    example: 34,
+    minimum: 0,
+    maximum: 120,
+    description: 'Required only when dateOfBirth is not supplied.',
+  })
+  age?: number;
+
+  @ApiPropertyOptional({
+    example: '1992-05-14',
+    format: 'date',
+    description: 'Optional; when supplied, age is calculated from this date.',
+  })
+  dateOfBirth?: string;
 
   @ApiProperty({ enum: ['Male', 'Female'], example: 'Female' })
   gender: 'Male' | 'Female';
