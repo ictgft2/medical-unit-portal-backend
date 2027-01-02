@@ -87,6 +87,12 @@ export class ConsultationRequest extends Auditable {
   @Prop({ trim: true, maxlength: 4000 })
   resultNotes?: string;
 
+  @Prop()
+  processingStartedAt?: Date;
+
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
+  processingStartedBy?: Types.ObjectId;
+
   @Prop({ type: LaboratoryRequestWorkflowSchema })
   laboratoryWorkflow?: LaboratoryRequestWorkflow;
 

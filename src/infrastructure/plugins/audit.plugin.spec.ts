@@ -2,6 +2,7 @@ import { AreaSchema } from '../models/area.schema.js';
 import { ConsultationRequestSchema } from '../models/consultation-request.schema.js';
 import { ConsultationSchema } from '../models/consultation.schema.js';
 import { MedicalHistoryEntrySchema } from '../models/medical-history-entry.schema.js';
+import { NursingServiceRecordSchema } from '../models/nursing-service-record.schema.js';
 import { PrescriptionSchema } from '../models/prescription.schema.js';
 import { QueueCounterSchema } from '../models/queue-counter.schema.js';
 import { QueueConfigurationSchema } from '../models/queue-configuration.schema.js';
@@ -25,6 +26,7 @@ describe('AuditPlugin', () => {
     ConsultationRequestSchema,
     PrescriptionSchema,
     MedicalHistoryEntrySchema,
+    NursingServiceRecordSchema,
   ])('adds audit fields with defaults to each schema', (schema) => {
     expect(schema.options.timestamps).toBe(true);
     expect(schema.path('createdAt')).toBeDefined();

@@ -13,6 +13,10 @@ import {
   MedicalHistoryEntrySchema,
 } from '../infrastructure/models/medical-history-entry.schema.js';
 import {
+  NursingServiceRecord,
+  NursingServiceRecordSchema,
+} from '../infrastructure/models/nursing-service-record.schema.js';
+import {
   Prescription,
   PrescriptionSchema,
 } from '../infrastructure/models/prescription.schema.js';
@@ -37,6 +41,7 @@ import {
       { name: ConsultationRequest.name, schema: ConsultationRequestSchema },
       { name: Prescription.name, schema: PrescriptionSchema },
       { name: MedicalHistoryEntry.name, schema: MedicalHistoryEntrySchema },
+      { name: NursingServiceRecord.name, schema: NursingServiceRecordSchema },
       { name: QueueEntry.name, schema: QueueEntrySchema },
       { name: Worshipper.name, schema: WorshipperSchema },
     ]),
